@@ -1,0 +1,2467 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bottle QC AI Vision V4 — ตรวจจับคุณภาพขวดพลาสติก (PASS / NG)</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg-app: #0b1120;
+      --bg-panel: #111827;
+      --bg-card: #1e293b;
+      --bg-hover: #283548;
+      --border: #334155;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #06b6d4;
+      --accent-soft: rgba(6, 182, 212, 0.14);
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #6366f1;
+      --sidebar-w: 68px;
+      --sidebar-open: 244px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Sarabun', 'Noto Sans Thai', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-size: 13.5px;
+      line-height: 1.45;
+      overflow-x: hidden;
+    }
+
+    /* Expand-on-Hover Sidebar */
+    .app-layout {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: var(--sidebar-w);
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      z-index: 50;
+      transition: width 0.22s ease;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sidebar:hover {
+      width: var(--sidebar-open);
+      box-shadow: 6px 0 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-box {
+      height: 60px;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      min-width: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #10b981, #06b6d4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #fff;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .sidebar:hover .brand-text { opacity: 1; }
+    .brand-title { font-weight: 700; font-size: 14px; letter-spacing: 0.4px; }
+    .brand-sub { font-size: 10.5px; color: var(--emerald); }
+
+    .nav-list {
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      font-family: inherit;
+      font-size: 13px;
+      transition: all 0.15s ease;
+    }
+
+    .nav-item:hover {
+      background: var(--bg-hover);
+      color: var(--text-main);
+    }
+
+    .nav-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(6, 182, 212, 0.35);
+      font-weight: 600;
+    }
+
+    .nav-ico {
+      width: 22px;
+      min-width: 22px;
+      text-align: center;
+      font-size: 16px;
+    }
+
+    .nav-label {
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+
+    .sidebar:hover .nav-label { opacity: 1; }
+
+    .sidebar-footer {
+      padding: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    /* Main Content */
+    .main-wrap {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .topbar {
+      min-height: 60px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .topbar-left h1 {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .topbar-left p {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #042f2e; border-color: var(--accent); }
+    .btn-primary:hover { background: #22d3ee; }
+    .btn-success { background: var(--emerald); color: #022c22; border-color: var(--emerald); }
+    .btn-success:hover { background: #34d399; }
+    .btn-danger { background: var(--rose); color: #fff; border-color: var(--rose); }
+    .btn-danger:hover { background: #fb7185; }
+    .btn-amber { background: var(--amber); color: #1c1917; border-color: var(--amber); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      background: rgba(16, 185, 129, 0.15);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .status-pill.warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.3);
+    }
+
+    .content-area {
+      padding: 16px 20px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* KPI Row */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-card.pass-card { border-left: 3px solid var(--emerald); }
+    .kpi-card.ng-card { border-left: 3px solid var(--rose); }
+
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .kpi-sub {
+      font-size: 11.5px;
+      color: var(--accent);
+    }
+
+    /* Tab Panels */
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Live Camera Workspace */
+    .live-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.85fr) minmax(280px, 1fr);
+      gap: 14px;
+    }
+
+    .stage-wrap {
+      position: relative;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      width: 100%;
+      max-height: 74vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stage-wrap video,
+    .stage-wrap img,
+    .stage-wrap canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .stage-placeholder {
+      text-align: center;
+      color: var(--text-muted);
+      padding: 20px;
+      z-index: 2;
+    }
+
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .toggle-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip-btn {
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .chip-btn.on {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    .live-feed-log {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feed-item {
+      background: var(--bg-card);
+      border-left: 3px solid var(--emerald);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+
+    .feed-item.alert { border-left-color: var(--rose); }
+    .feed-item.watch { border-left-color: var(--amber); }
+
+    .qc-banner {
+      display: none;
+      padding: 10px 14px;
+      border-radius: 10px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .qc-banner.pass {
+      display: block;
+      background: rgba(16, 185, 129, 0.15);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: #34d399;
+    }
+
+    .qc-banner.ng {
+      display: block;
+      background: rgba(244, 63, 94, 0.16);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      color: #fb7185;
+    }
+
+    /* Compact 12.5px Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--bg-card);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    tr:hover td { background: rgba(30, 41, 59, 0.55); }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .badge-ok { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+    .badge-warn { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+    .badge-danger { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+    .badge-info { background: rgba(6, 182, 212, 0.16); color: #22d3ee; }
+
+    /* Evidence Gallery */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+
+    .ev-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .ev-thumb {
+      height: 148px;
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .ev-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .ev-body {
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    /* Forms & Settings */
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .input, .select {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+    }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+
+    .chart-box {
+      height: 260px;
+      position: relative;
+    }
+
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      z-index: 99;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      display: none;
+    }
+
+    @media (max-width: 960px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .live-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 680px) {
+      .topbar {
+        position: static;
+        padding: 12px 14px;
+      }
+      .topbar-left h1 { font-size: 14.5px; }
+      .topbar-left p { font-size: 11px; }
+      .topbar-actions { width: 100%; gap: 6px; }
+      .topbar-actions .btn { padding: 6px 10px; font-size: 11.5px; }
+      .content-area { padding: 12px 12px 84px; gap: 12px; }
+      .stage-wrap { aspect-ratio: 3 / 4; max-height: 68vh; }
+      .kpi-card { padding: 10px 12px; }
+      .kpi-value { font-size: 18px; }
+      .sidebar {
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 62px;
+        flex-direction: row;
+        border-right: none;
+        border-top: 1px solid var(--border);
+        background: #0f172a;
+      }
+      .sidebar:hover { width: 100%; box-shadow: none; }
+      .brand-box, .sidebar-footer { display: none; }
+      .nav-list {
+        flex-direction: row;
+        padding: 4px 4px;
+        justify-content: space-around;
+        align-items: center;
+        gap: 2px;
+        width: 100%;
+      }
+      .nav-item {
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 2px;
+        font-size: 10px;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        min-width: 0;
+      }
+      .nav-label {
+        opacity: 1;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 10px;
+      }
+      .main-wrap { margin-left: 0; padding-bottom: 68px; }
+      .toast {
+        left: 12px;
+        right: 12px;
+        bottom: 72px;
+        text-align: center;
+      }
+    }
+
+    @media print {
+      .sidebar, .topbar-actions, .control-bar, .filter-bar, .no-print { display: none !important; }
+      .main-wrap { margin-left: 0 !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .card, .kpi-card { background: #fff !important; border: 1px solid #ccc !important; color: #000 !important; }
+      th, td { color: #000 !important; border-color: #ccc !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Expand-on-Hover Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-box">
+        <div class="brand-icon">QC</div>
+        <div class="brand-text">
+          <span class="brand-title">BOTTLE QC VISION</span>
+          <span class="brand-sub">PLASTIC BOTTLE AI • V4</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="live">
+          <span class="nav-ico">📹</span>
+          <span class="nav-label">ตรวจไลน์สด</span>
+        </button>
+        <button class="nav-item" data-tab="qc">
+          <span class="nav-ico">🧪</span>
+          <span class="nav-label">ผล AI QC &amp; เกณฑ์</span>
+        </button>
+        <button class="nav-item" data-tab="events">
+          <span class="nav-ico">📸</span>
+          <span class="nav-label">ภาพของเสีย (NG)</span>
+        </button>
+        <button class="nav-item" data-tab="stats">
+          <span class="nav-ico">📊</span>
+          <span class="nav-label">สถิติ &amp; PDF</span>
+        </button>
+        <button class="nav-item" data-tab="rules">
+          <span class="nav-ico">⚙️</span>
+          <span class="nav-label">ตั้งค่าไลน์</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span id="sidebarSheetName">Google Sheets Sync</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <div id="gasBridgeBar" style="background:#0f172a;border-bottom:1px solid #334155;padding:8px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;">
+        <span style="color:#22d3ee;font-weight:700;">🔗 GAS Web App URL:</span>
+        <input id="gasUrlInput" class="input" style="flex:1;min-width:210px;padding:5px 8px;font-size:11.5px;" placeholder="วางลิงก์ https://script.google.com/macros/s/.../exec">
+        <button id="btnSaveGasUrl" class="btn btn-primary btn-sm">เชื่อมต่อ Sheet</button>
+      </div>
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>BOTTLE QC AI VISION — ตรวจจับคุณภาพขวดพลาสติกในไลน์ผลิต (PASS / NG) • V4</h1>
+          <p>คัดแยกขวดพลาสติกผ่าน (PASS) / ไม่ผ่าน (NG) แบบเรียลไทม์ • ตรวจความสมบูรณ์เชิงลึกด้วย Gemini Vision AI • บันทึกภาพ NG ลง Google Sheets &amp; Drive</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="dbStatusPill" class="status-pill">กำลังเชื่อมต่อ Sheet...</span>
+          <button id="btnCameraLive" class="btn">📷 กล้องสด</button>
+          <label for="photoFileInput" class="btn btn-primary" style="cursor:pointer;">📸 ถ่ายภาพ (มือถือ)</label>
+          <input id="photoFileInput" type="file" accept="image/*" capture="environment" style="display:none;">
+          <label for="videoFileInput" class="btn" style="cursor:pointer;">🎞️ วิเคราะห์คลิป</label>
+          <input id="videoFileInput" type="file" accept="video/*" style="display:none;">
+          <button id="btnStartAI" class="btn btn-success">▶ Start QC</button>
+          <button id="btnStopAI" class="btn btn-danger" disabled>⏹ Stop</button>
+        </div>
+      </header>
+
+      <main class="content-area">
+        <!-- 4 KPI Summary Cards -->
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">ขวดในโซนตรวจ (IN FRAME)</span>
+            <span id="kpiObjects" class="kpi-value">0</span>
+            <span id="kpiObjectsSub" class="kpi-sub">รอเปิดกล้องหรือคลิปไลน์ผลิต</span>
+          </div>
+          <div class="kpi-card pass-card">
+            <span class="kpi-label">ผ่านเกณฑ์ (PASS)</span>
+            <span id="kpiPass" class="kpi-value" style="color:#34d399;">0</span>
+            <span id="kpiPassSub" class="kpi-sub">อัตราผ่าน (Yield): 0.0%</span>
+          </div>
+          <div class="kpi-card ng-card">
+            <span class="kpi-label">ไม่ผ่านเกณฑ์ (NG / REJECT)</span>
+            <span id="kpiNg" class="kpi-value" style="color:#fb7185;">0</span>
+            <span id="kpiNgSub" class="kpi-sub">อัตราของเสีย: 0.0%</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">คะแนนคุณภาพเฉลี่ย • AI FPS</span>
+            <span id="kpiFps" class="kpi-value">0% • 0 FPS</span>
+            <span id="kpiFpsSub" class="kpi-sub">สถานะระบบ: พร้อมใช้งาน</span>
+          </div>
+        </section>
+
+        <!-- TAB 1: LIVE PRODUCTION LINE FEED -->
+        <section id="tab-live" class="tab-panel active">
+          <div class="live-grid">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">🎥 LIVE BOTTLE INSPECTION LINE <span id="activeLineBadge" class="badge badge-info">Line 1</span></div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="btnRunGeminiQC" class="btn btn-amber btn-sm">🔍 ตรวจ QC เชิงลึก (Gemini AI)</button>
+                  <button id="btnManualNgSnap" class="btn btn-danger btn-sm">📸 บันทึกภาพ NG ลง Sheet</button>
+                </div>
+              </div>
+
+              <div id="aiQcBanner" class="qc-banner"></div>
+
+              <div class="stage-wrap" id="stageWrap">
+                <video id="videoEl" playsinline muted></video>
+                <img id="photoEl" alt="Captured Bottle Frame" style="display:none;">
+                <canvas id="overlayCanvas"></canvas>
+                <div id="stagePlaceholder" class="stage-placeholder">
+                  <div style="font-size:34px;margin-bottom:8px;">🧴</div>
+                  <div style="font-weight:700;margin-bottom:4px;">เปิด "📷 กล้องสด", "📸 ถ่ายภาพ (มือถือ)" หรือ "🎞️ วิเคราะห์คลิป" สายพานขวดพลาสติก</div>
+                  <div style="font-size:12px;">จากนั้นกด <b>Start QC</b> เพื่อตรวจจับขวดพลาสติก คัดแยกชิ้นผ่าน (PASS) / ไม่ผ่าน (NG) อัตโนมัติ</div>
+                </div>
+              </div>
+
+              <div class="control-bar">
+                <div class="toggle-group">
+                  <select id="cameraSelect" class="select" style="padding:4px 8px;font-size:11.5px;max-width:190px;" title="เลือกอุปกรณ์กล้อง"><option value="">กล้องอัตโนมัติ (Auto)</option></select>
+                  <button id="togFacing" class="chip-btn on">กล้องหลัง</button>
+                  <button id="togTrails" class="chip-btn on">แนวสายพาน</button>
+                  <button id="togHeatmap" class="chip-btn">Heatmap จุด NG</button>
+                  <button id="togSound" class="chip-btn on">เสียงเตือน NG</button>
+                  <button id="togCalibrate" class="chip-btn">ปรับกรอบโซน QC</button>
+                </div>
+                <div id="engineStatusText" style="font-size:11.5px;color:var(--text-muted);">
+                  TF.js COCO-SSD (Bottle) • โซนตรวจจับขวดพร้อมใช้งาน
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">⚡ ฟีดผลตรวจ PASS / NG ล่าสุด</div>
+                <button id="btnSyncNow" class="btn btn-sm">☁️ ซิงก์ลง Sheet</button>
+              </div>
+              <div id="liveFeedList" class="live-feed-log">
+                <div style="color:var(--text-muted);font-size:12px;">ยังไม่มีรายการตรวจจับขวดในรอบนี้</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: AI QC HISTORY & DEFECT RULES -->
+        <section id="tab-qc" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🎯 เกณฑ์ลักษณะของเสีย / มาตรฐาน QC (Defect_Rules)</div>
+            </div>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="field">
+                <label>รหัสของเสีย (เช่น DEF-01)</label>
+                <input id="ruleCodeInput" class="input" placeholder="DEF-01">
+              </div>
+              <div class="field">
+                <label>ลักษณะความบกพร่องที่ถือว่าไม่ผ่าน (NG)</label>
+                <input id="ruleNameInput" class="input" placeholder="เช่น คอขวดบิ่น, ฝาปิดไม่สนิท, ขวดบุบ">
+              </div>
+              <div class="field">
+                <label>ระดับความรุนแรง</label>
+                <select id="ruleSeverityInput" class="select">
+                  <option value="วิกฤต (Critical)">วิกฤต (Critical)</option>
+                  <option value="สำคัญ (Major)">สำคัญ (Major)</option>
+                  <option value="เล็กน้อย (Minor)">เล็กน้อย (Minor)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>คำสั่งปฏิบัติเมื่อพบ NG</label>
+                <input id="ruleNoteInput" class="input" placeholder="เช่น คัดแยกออกทันที / แจ้งหัวหน้าไลน์">
+              </div>
+              <div class="field" style="justify-content:flex-end;">
+                <button id="btnAddRule" class="btn btn-primary">+ เพิ่มเกณฑ์ QC</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>รหัส</th>
+                    <th>ลักษณะของเสีย (NG)</th>
+                    <th>ระดับความรุนแรง</th>
+                    <th>แนวทางจัดการ</th>
+                    <th>วันที่บันทึก</th>
+                    <th>จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody id="rulesTableBody">
+                  <tr><td colspan="6" style="color:var(--text-muted);">ยังไม่มีเกณฑ์ของเสียเพิ่มเติม (ระบบใช้เกณฑ์มาตรฐานขวดพลาสติก)</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🧪 ประวัติผลตรวจเชิงลึกด้วย Gemini AI (AI_QC_Results)</div>
+              <button id="btnExportAiQcCsv" class="btn btn-sm">⬇ ดาวน์โหลด CSV</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>Lot / ไลน์</th>
+                    <th>ผลการตรวจ</th>
+                    <th>ประเภทความบกพร่อง</th>
+                    <th>รายละเอียดจาก AI</th>
+                    <th>คะแนน (%)</th>
+                    <th>ความมั่นใจ</th>
+                    <th>ภาพหลักฐาน</th>
+                  </tr>
+                </thead>
+                <tbody id="aiQcTableBody">
+                  <tr><td colspan="8" style="color:var(--text-muted);">ยังไม่มีประวัติการตรวจด้วย Gemini AI</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: AUTO-SNAPSHOT NG EVIDENCE GALLERY -->
+        <section id="tab-events" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📸 คลังภาพขวดพลาสติกไม่ผ่านเกณฑ์ (NG_Evidence)</div>
+              <div style="display:flex;gap:8px;">
+                <button id="btnExportEventsCsv" class="btn btn-sm">⬇ CSV ภาพ NG</button>
+                <button id="btnClearEvents" class="btn btn-danger btn-sm">🗑️ ล้างรายการ</button>
+              </div>
+            </div>
+
+            <div class="filter-bar" id="eventFilterBar">
+              <button class="chip-btn on" data-cat="ทั้งหมด">ทั้งหมด</button>
+              <button class="chip-btn" data-cat="ขวดบุบ/ผิดรูป">ขวดบุบ/ผิดรูป</button>
+              <button class="chip-btn" data-cat="ขวดล้ม/เอียง">ขวดล้ม/เอียง</button>
+              <button class="chip-btn" data-cat="ไม่มีฝา/ฝาเอียง">ไม่มีฝา/ฝาเอียง</button>
+              <button class="chip-btn" data-cat="ฉลากชำรุด/เบี้ยว">ฉลากชำรุด/เบี้ยว</button>
+              <button class="chip-btn" data-cat="คราบสกปรก/สิ่งแปลกปลอม">คราบสกปรก/สิ่งแปลกปลอม</button>
+              <button class="chip-btn" data-cat="แตกร้าว/รั่วซึม">แตกร้าว/รั่วซึม</button>
+              <button class="chip-btn" data-cat="บันทึกด้วยตนเอง">บันทึกด้วยตนเอง</button>
+            </div>
+
+            <div id="evidenceGallery" class="gallery-grid">
+              <div style="color:var(--text-muted);font-size:12.5px;">ยังไม่มีภาพหลักฐานขวด NG ที่บันทึกไว้</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: ANALYTICS & PDF REPORT -->
+        <section id="tab-stats" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📊 สรุปสถิติคุณภาพไลน์ผลิต (Yield &amp; Pareto) &amp; ส่งออกรายงาน</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;" class="no-print">
+                <button id="btnPrintPdf" class="btn btn-primary btn-sm">🖨️ พิมพ์ / บันทึก PDF</button>
+                <button id="btnExportLogsCsv" class="btn btn-sm">⬇ ดาวน์โหลด CSV (QC_Logs)</button>
+                <button id="btnRefreshData" class="btn btn-sm">🔄 โหลดข้อมูลล่าสุด</button>
+              </div>
+            </div>
+
+            <div class="charts-grid">
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-title" style="margin-bottom:10px;">สัดส่วนขวดผ่าน (PASS) เทียบกับ ไม่ผ่าน (NG)</div>
+                <div class="chart-box"><canvas id="chartPassNg"></canvas></div>
+              </div>
+              <div class="card" style="margin-bottom:0;">
+                <div class="card-title" style="margin-bottom:10px;">Pareto สาเหตุของเสียแยกตามประเภท (NG Breakdown)</div>
+                <div class="chart-box"><canvas id="chartDefectPareto"></canvas></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📋 บันทึกการตรวจสอบขวดพลาสติกล่าสุด (QC_Logs)</div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>เวลา</th>
+                    <th>Lot / ไลน์</th>
+                    <th>Bottle ID</th>
+                    <th>ผลการตรวจ</th>
+                    <th>สาเหตุ / สถานะ</th>
+                    <th>คะแนน (%)</th>
+                    <th>สัดส่วน H/W</th>
+                    <th>โหมด</th>
+                  </tr>
+                </thead>
+                <tbody id="logsTableBody">
+                  <tr><td colspan="8" style="color:var(--text-muted);">ยังไม่มีข้อมูลบันทึกการตรวจขวด</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: PRODUCTION LINE RULES, CALIBRATION & API SETTINGS -->
+        <section id="tab-rules" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">⚙️ ตั้งค่าไลน์ผลิตและเกณฑ์คัดแยกขวดพลาสติก (QC Rules &amp; Calibration)</div>
+              <button id="btnSaveSettings" class="btn btn-primary btn-sm">💾 บันทึกการตั้งค่าลง Sheet</button>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>ชื่อไลน์ผลิต (Production Line)</label>
+                <input id="setLineName" class="input" value="Line 1 - เป่า/บรรจุขวดพลาสติก">
+              </div>
+              <div class="field">
+                <label>หมายเลขรุ่นการผลิต (Batch / Lot No.)</label>
+                <input id="setBatchLot" class="input" placeholder="เช่น LOT-20261207-A">
+              </div>
+              <div class="field">
+                <label>ความมั่นใจขั้นต่ำในการผ่าน (0.30 - 0.90)</label>
+                <input id="setMinConf" type="number" step="0.05" min="0.2" max="0.95" class="input" value="0.45">
+              </div>
+              <div class="field">
+                <label>สัดส่วน สูง/กว้าง ขั้นต่ำของขวดปกติ (Min H/W)</label>
+                <input id="setMinRatio" type="number" step="0.1" min="0.8" max="4.0" class="input" value="1.5">
+              </div>
+              <div class="field">
+                <label>สัดส่วน สูง/กว้าง สูงสุดของขวดปกติ (Max H/W)</label>
+                <input id="setMaxRatio" type="number" step="0.1" min="2.0" max="8.0" class="input" value="4.5">
+              </div>
+              <div class="field">
+                <label>ขนาดความสูงขวดขั้นต่ำเทียบกรอบโซน (%)</label>
+                <input id="setMinSizePct" type="number" min="5" max="80" class="input" value="18">
+              </div>
+              <div class="field">
+                <label>ตรวจฝาขวดด้วย Gemini AI</label>
+                <select id="setCheckCap" class="select">
+                  <option value="true">เปิด — ต้องมีฝาปิดสนิท</option>
+                  <option value="false">ปิด — ขวดเปล่าไม่มีฝา (Blow Molding)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>ตรวจฉลากขวดด้วย Gemini AI</label>
+                <select id="setCheckLabel" class="select">
+                  <option value="false">ปิด — ขวดยังไม่ติดฉลาก</option>
+                  <option value="true">เปิด — ต้องติดฉลากเรียบร้อย</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>ส่งตรวจ Gemini AI อัตโนมัติเมื่อพบขวดสงสัย NG</label>
+                <select id="setAutoAiQc" class="select">
+                  <option value="false">ปิด — กดตรวจเชิงลึกเอง (ประหยัดโควต้า)</option>
+                  <option value="true">เปิด — ยืนยัน NG อัตโนมัติ (จำกัด 1 ครั้ง/5 วิ)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Google Drive Folder ID (เก็บภาพขวด NG)</label>
+                <input id="setDriveFolder" class="input" placeholder="เว้นว่างเพื่อสร้างโฟลเดอร์อัตโนมัติ">
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🤖 ตั้งค่า Gemini Vision API Key (สำหรับตรวจ QC ขวดพลาสติกเชิงลึก)</div>
+              <span id="geminiKeyBadge" class="badge badge-warn">ยังไม่ได้ตั้งค่า Key</span>
+            </div>
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+              ระบบใช้โมเดลหลัก <b>gemini-3.5-flash-lite</b> พร้อมระบบสลับโมเดลสำรองอัตโนมัติ สำหรับตรวจรอยบุบ ฝาขวด ฉลาก รอยร้าว และสิ่งแปลกปลอม โดยเก็บ API Key ไว้อย่างปลอดภัยใน PropertiesService ของ Google Apps Script
+            </p>
+            <div class="form-grid">
+              <div class="field">
+                <label>Gemini API Key</label>
+                <input id="geminiApiKeyInput" type="password" class="input" placeholder="AIza...">
+              </div>
+              <div class="field" style="justify-content:flex-end;flex-direction:row;align-items:flex-end;gap:8px;">
+                <button id="btnSaveApiKey" class="btn btn-success">🔐 บันทึก API Key</button>
+                <button id="btnClearApiKey" class="btn btn-danger">ล้าง Key</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toastEl" class="toast"></div>
+
+  <script>
+(function () {
+  'use strict';
+  const STORAGE_KEY = 'BOTTLE_QC_GAS_URL';
+  function getGasUrl() {
+    const inp = document.getElementById('gasUrlInput');
+    return (inp && inp.value.trim()) || localStorage.getItem(STORAGE_KEY) || '';
+  }
+  async function callGasApi(action, payload) {
+    const url = getGasUrl();
+    if (!url) throw new Error('กรุณาวางลิงก์ GAS Web App URL ด้านบนแล้วกด "เชื่อมต่อ Sheet"');
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: action, payload: payload })
+    });
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (e) { throw new Error('GAS ตอบกลับไม่ถูกต้อง (ตรวจสอบสิทธิ์ Deploy: ทุกคน / Anyone)'); }
+  }
+  function createRunner() {
+    let okCb = null;
+    let errCb = null;
+    const runner = {
+      withSuccessHandler: function (fn) { okCb = fn; return runner; },
+      withFailureHandler: function (fn) { errCb = fn; return runner; }
+    };
+    const methods = [
+      'getAppBootstrap', 'saveQcBatch', 'saveNgEvidence', 'runGeminiBottleQC',
+      'addDefectRule', 'deleteDefectRule', 'clearAllNgEvidence',
+      'saveSettings', 'saveGeminiApiKey', 'exportReportCsv'
+    ];
+    for (let i = 0; i < methods.length; i++) {
+      (function (m) {
+        const apiName = m === 'getAppBootstrap' ? 'bootstrap' : m;
+        runner[m] = function (arg) {
+          callGasApi(apiName, arg)
+            .then(function (data) { if (okCb) okCb(data); })
+            .catch(function (err) { if (errCb) errCb(err); });
+        };
+      })(methods[i]);
+    }
+    return runner;
+  }
+  window.google = {
+    script: {
+      run: new Proxy({}, {
+        get: function (_t, prop) {
+          const r = createRunner();
+          return r[prop];
+        }
+      })
+    }
+  };
+  function initBridgeBar() {
+    const inp = document.getElementById('gasUrlInput');
+    const btn = document.getElementById('btnSaveGasUrl');
+    const saved = localStorage.getItem(STORAGE_KEY) || '';
+    if (inp && saved) inp.value = saved;
+    if (btn) {
+      btn.addEventListener('click', function () {
+        const v = inp ? inp.value.trim() : '';
+        if (!v) return;
+        localStorage.setItem(STORAGE_KEY, v);
+        location.reload();
+      });
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBridgeBar);
+  else initBridgeBar();
+})();
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  const STATE = {
+    model: null,
+    isRunning: false,
+    sourceMode: 'กล้องสด',
+    facingMode: 'environment',
+    stream: null,
+    rafId: null,
+    showTrails: true,
+    showHeatmap: false,
+    soundOn: true,
+    calibrateMode: false,
+    activeEventFilter: 'ทั้งหมด',
+    dragPointIdx: -1,
+    calPoints: [
+      [0.18, 0.18],
+      [0.82, 0.18],
+      [0.82, 0.85],
+      [0.18, 0.85]
+    ],
+    settings: {
+      line_name: 'Line 1 - เป่า/บรรจุขวดพลาสติก',
+      batch_lot: '',
+      min_confidence: '0.45',
+      min_aspect_ratio: '1.5',
+      max_aspect_ratio: '4.5',
+      min_size_pct: '18',
+      check_cap: 'true',
+      check_label: 'false',
+      enable_sound: 'true',
+      enable_auto_ai_qc: 'false',
+      drive_folder_id: ''
+    },
+    logs: [],
+    aiQcResults: [],
+    rules: [],
+    events: [],
+    pendingLogs: [],
+    tracks: {},
+    nextBottleId: 1,
+    heatPoints: [],
+    lastFrameTs: 0,
+    lastAutoAiTs: 0,
+    fps: 0,
+    objectsInFrame: 0,
+    charts: { passNg: null, pareto: null }
+  };
+
+  function syncStageAspect(w, h) {
+    const wrap = el('stageWrap');
+    if (!wrap || !w || !h) return;
+    wrap.style.aspectRatio = w + ' / ' + h;
+  }
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function onId(id, evt, handler) {
+    const node = el(id);
+    if (node) node.addEventListener(evt, handler);
+  }
+
+  function setText(id, val) {
+    const node = el(id);
+    if (node) node.textContent = String(val);
+  }
+
+  function escapeHtml(str) {
+    return String(str === null || str === undefined ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function showToast(msg) {
+    const t = el('toastEl');
+    if (!t) return;
+    t.textContent = msg;
+    t.style.display = 'block';
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () {
+      t.style.display = 'none';
+    }, 3400);
+  }
+
+  function playBeep(freq, duration) {
+    if (!STATE.soundOn) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq || 540;
+      gain.gain.value = 0.09;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (duration || 0.16));
+    } catch (e) {
+      // ignore audio block
+    }
+  }
+
+  function nowTimeStr() {
+    const d = new Date();
+    const pad = function (n) { return n < 10 ? '0' + n : String(n); };
+    return (
+      d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())
+    );
+  }
+
+  function pushLiveFeed(text, level) {
+    const list = el('liveFeedList');
+    if (!list) return;
+    if (list.children.length === 1 && list.children[0].textContent.indexOf('ยังไม่มีรายการ') !== -1) {
+      list.innerHTML = '';
+    }
+    const div = document.createElement('div');
+    div.className = 'feed-item' + (level ? ' ' + level : '');
+    div.innerHTML =
+      '<div style="font-weight:700;">' + escapeHtml(text) + '</div>' +
+      '<div style="font-size:11px;color:#94a3b8;margin-top:2px;">' + escapeHtml(nowTimeStr()) + '</div>';
+    list.insertBefore(div, list.firstChild);
+    while (list.children.length > 45) {
+      list.removeChild(list.lastChild);
+    }
+  }
+
+  function switchTab(tabName) {
+    try {
+      const btns = document.querySelectorAll('.nav-item');
+      for (let i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-tab') === tabName);
+      }
+      const panels = document.querySelectorAll('.tab-panel');
+      for (let j = 0; j < panels.length; j++) {
+        panels[j].classList.toggle('active', panels[j].id === 'tab-' + tabName);
+      }
+      if (tabName === 'stats') renderCharts();
+    } catch (e) {
+      console.error('switchTab error:', e);
+    }
+  }
+
+  function updateKPIs() {
+    let passCount = 0;
+    let ngCount = 0;
+    let scoreSum = 0;
+    let scoreN = 0;
+    for (let i = 0; i < STATE.logs.length; i++) {
+      const res = String(STATE.logs[i].Result || '');
+      if (res === 'ผ่าน' || res === 'PASS') passCount++;
+      else ngCount++;
+      const sc = Number(STATE.logs[i].Quality_Score);
+      if (!isNaN(sc) && sc > 0) {
+        scoreSum += sc;
+        scoreN++;
+      }
+    }
+    const total = passCount + ngCount;
+    const yieldPct = total > 0 ? ((passCount / total) * 100).toFixed(1) : '0.0';
+    const ngPct = total > 0 ? ((ngCount / total) * 100).toFixed(1) : '0.0';
+    const avgScore = scoreN > 0 ? Math.round(scoreSum / scoreN) : 0;
+
+    setText('kpiObjects', STATE.objectsInFrame);
+    setText('kpiObjectsSub', STATE.isRunning ? 'กำลังตรวจจับ (' + STATE.sourceMode + ')' : 'หยุดพักการตรวจจับ');
+    setText('kpiPass', passCount);
+    setText('kpiPassSub', 'อัตราผ่าน (Yield): ' + yieldPct + '% (รวม ' + total + ' ชิ้น)');
+    setText('kpiNg', ngCount);
+    setText('kpiNgSub', 'อัตราของเสีย: ' + ngPct + '% • ภาพ NG: ' + STATE.events.length);
+    setText('kpiFps', avgScore + '% • ' + Math.round(STATE.fps) + ' FPS');
+
+    const lineLabel = STATE.settings.line_name || 'Line 1';
+    const lotLabel = STATE.settings.batch_lot ? ' • ' + STATE.settings.batch_lot : '';
+    setText('activeLineBadge', lineLabel + lotLabel);
+  }
+
+  function renderRules() {
+    const tbody = el('rulesTableBody');
+    if (!tbody) return;
+    if (!STATE.rules.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="color:#94a3b8;">ยังไม่มีเกณฑ์ของเสียเพิ่มเติม (ระบบใช้เกณฑ์มาตรฐานขวดพลาสติก)</td></tr>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < STATE.rules.length; i++) {
+      const r = STATE.rules[i];
+      const badgeCls = String(r.Severity || '').indexOf('วิกฤต') !== -1
+        ? 'badge-danger'
+        : (String(r.Severity || '').indexOf('สำคัญ') !== -1 ? 'badge-warn' : 'badge-info');
+      html.push(
+        '<tr>' +
+        '<td><b>' + escapeHtml(r.Defect_Code || '-') + '</b></td>' +
+        '<td>' + escapeHtml(r.Defect_Name || '-') + '</td>' +
+        '<td><span class="badge ' + badgeCls + '">' + escapeHtml(r.Severity || '-') + '</span></td>' +
+        '<td>' + escapeHtml(r.Action_Note || '-') + '</td>' +
+        '<td>' + escapeHtml(r.Created_At || '-') + '</td>' +
+        '<td><button class="btn btn-danger btn-sm" onclick="window.__APP.removeRule(\'' + escapeHtml(r.Rule_ID) + '\')">ลบ</button></td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderAiQcResults() {
+    const tbody = el('aiQcTableBody');
+    if (!tbody) return;
+    if (!STATE.aiQcResults.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;">ยังไม่มีประวัติการตรวจด้วย Gemini AI</td></tr>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < STATE.aiQcResults.length; i++) {
+      const p = STATE.aiQcResults[i];
+      const isPass = p.Result === 'ผ่าน' || p.Result === 'PASS';
+      const linkHtml = p.Image_URL
+        ? '<a href="' + escapeHtml(p.Image_URL) + '" target="_blank" style="color:#22d3ee;">ดูภาพ</a>'
+        : '-';
+      html.push(
+        '<tr>' +
+        '<td>' + escapeHtml(p.Timestamp) + '</td>' +
+        '<td>' + escapeHtml((p.Batch_Lot || '-') + ' / ' + (p.Line_Name || '-')) + '</td>' +
+        '<td><span class="badge ' + (isPass ? 'badge-ok' : 'badge-danger') + '">' + escapeHtml(isPass ? '✅ ผ่าน (PASS)' : '❌ ไม่ผ่าน (NG)') + '</span></td>' +
+        '<td><b>' + escapeHtml(p.Defect_Type || '-') + '</b></td>' +
+        '<td style="max-width:260px;white-space:normal;">' + escapeHtml(p.Defect_Detail || '-') + '</td>' +
+        '<td>' + escapeHtml(p.Quality_Score || 0) + '%</td>' +
+        '<td>' + escapeHtml(p.Confidence || '-') + '</td>' +
+        '<td>' + linkHtml + '</td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderEvents() {
+    const grid = el('evidenceGallery');
+    if (!grid) return;
+    const filtered = STATE.events.filter(function (ev) {
+      return STATE.activeEventFilter === 'ทั้งหมด' || ev.Defect_Type === STATE.activeEventFilter;
+    });
+    if (!filtered.length) {
+      grid.innerHTML = '<div style="color:#94a3b8;font-size:12.5px;">ไม่พบภาพหลักฐานขวด NG ในหมวดหมู่นี้</div>';
+      return;
+    }
+    const html = [];
+    for (let i = 0; i < filtered.length; i++) {
+      const ev = filtered[i];
+      const imgTag = ev.Image_URL
+        ? '<img src="' + escapeHtml(ev.Image_URL) + '" alt="NG Bottle" loading="lazy">'
+        : '<div style="color:#64748b;font-size:12px;">ไม่มีภาพแนบ</div>';
+      const dlBtn = ev.Image_URL
+        ? '<a href="' + escapeHtml(ev.Image_URL) + '" target="_blank" download="' + escapeHtml(ev.Event_ID) + '.jpg" class="btn btn-sm" style="text-decoration:none;">⬇ บันทึกรูป NG (.jpg)</a>'
+        : '';
+      html.push(
+        '<div class="ev-card">' +
+          '<div class="ev-thumb">' + imgTag + '</div>' +
+          '<div class="ev-body">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+              '<span class="badge badge-danger">' + escapeHtml(ev.Defect_Type || 'NG') + '</span>' +
+              '<span style="color:#94a3b8;font-size:11px;">' + escapeHtml(ev.Timestamp) + '</span>' +
+            '</div>' +
+            '<div style="font-weight:700;">' + escapeHtml(ev.Title || 'ขวดไม่ผ่านเกณฑ์') + '</div>' +
+            '<div style="color:#cbd5e1;font-size:11.5px;">ไลน์: ' + escapeHtml(ev.Line_Name || '-') +
+              (ev.Batch_Lot && ev.Batch_Lot !== '-' ? ' • Lot: ' + escapeHtml(ev.Batch_Lot) : '') +
+              (ev.Bottle_ID ? ' • ชิ้น #' + escapeHtml(ev.Bottle_ID) : '') +
+              ' • คะแนน: ' + escapeHtml(ev.Quality_Score || 0) + '%' +
+            '</div>' +
+            '<div style="margin-top:4px;">' + dlBtn + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+    grid.innerHTML = html.join('');
+  }
+
+  function renderLogsTable() {
+    const tbody = el('logsTableBody');
+    if (!tbody) return;
+    if (!STATE.logs.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;">ยังไม่มีข้อมูลบันทึกการตรวจขวด</td></tr>';
+      return;
+    }
+    const html = [];
+    const maxShow = Math.min(STATE.logs.length, 150);
+    for (let i = 0; i < maxShow; i++) {
+      const r = STATE.logs[i];
+      const isPass = r.Result === 'ผ่าน' || r.Result === 'PASS';
+      html.push(
+        '<tr>' +
+        '<td>' + escapeHtml(r.Timestamp) + '</td>' +
+        '<td>' + escapeHtml((r.Batch_Lot || '-') + ' / ' + (r.Line_Name || '-')) + '</td>' +
+        '<td>#' + escapeHtml(r.Bottle_ID || '-') + '</td>' +
+        '<td><span class="badge ' + (isPass ? 'badge-ok' : 'badge-danger') + '">' + escapeHtml(isPass ? '✅ ผ่าน (PASS)' : '❌ ไม่ผ่าน (NG)') + '</span></td>' +
+        '<td>' + escapeHtml(r.Defect_Type || 'ปกติ') + '</td>' +
+        '<td><b>' + escapeHtml(r.Quality_Score || 0) + '%</b></td>' +
+        '<td>' + escapeHtml(r.Aspect_Ratio || '-') + '</td>' +
+        '<td>' + escapeHtml(r.Source_Mode || '-') + '</td>' +
+        '</tr>'
+      );
+    }
+    tbody.innerHTML = html.join('');
+  }
+
+  function renderCharts() {
+    if (typeof Chart === 'undefined') return;
+    try {
+      let passCount = 0;
+      let ngCount = 0;
+      const defectCounts = {};
+      for (let i = 0; i < STATE.logs.length; i++) {
+        const res = String(STATE.logs[i].Result || '');
+        if (res === 'ผ่าน' || res === 'PASS') {
+          passCount++;
+        } else {
+          ngCount++;
+          const dt = STATE.logs[i].Defect_Type || 'ไม่ระบุสาเหตุ';
+          defectCounts[dt] = (defectCounts[dt] || 0) + 1;
+        }
+      }
+
+      const c1 = el('chartPassNg');
+      if (c1) {
+        if (STATE.charts.passNg) STATE.charts.passNg.destroy();
+        const hasData = passCount + ngCount > 0;
+        STATE.charts.passNg = new Chart(c1.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            labels: hasData ? ['ผ่าน (PASS)', 'ไม่ผ่าน (NG)'] : ['ยังไม่มีข้อมูล'],
+            datasets: [{
+              data: hasData ? [passCount, ngCount] : [1],
+              backgroundColor: hasData ? ['#10b981', '#f43f5e'] : ['#334155']
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: '#cbd5e1' } } }
+          }
+        });
+      }
+
+      const sortedDefects = Object.keys(defectCounts).sort(function (a, b) {
+        return defectCounts[b] - defectCounts[a];
+      });
+      const c2 = el('chartDefectPareto');
+      if (c2) {
+        if (STATE.charts.pareto) STATE.charts.pareto.destroy();
+        STATE.charts.pareto = new Chart(c2.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: sortedDefects.length ? sortedDefects : ['ไม่พบของเสีย'],
+            datasets: [{
+              label: 'จำนวนชิ้นไม่ผ่าน (NG)',
+              data: sortedDefects.length ? sortedDefects.map(function (k) { return defectCounts[k]; }) : [0],
+              backgroundColor: '#f43f5e',
+              borderRadius: 6
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { ticks: { color: '#94a3b8' } },
+              y: { ticks: { color: '#94a3b8', precision: 0 }, beginAtZero: true }
+            },
+            plugins: { legend: { labels: { color: '#cbd5e1' } } }
+          }
+        });
+      }
+    } catch (e) {
+      console.error('renderCharts error:', e);
+    }
+  }
+
+  function applySettingsToForm() {
+    const s = STATE.settings;
+    if (el('setLineName')) el('setLineName').value = s.line_name || 'Line 1 - เป่า/บรรจุขวดพลาสติก';
+    if (el('setBatchLot')) el('setBatchLot').value = s.batch_lot || '';
+    if (el('setMinConf')) el('setMinConf').value = s.min_confidence || '0.45';
+    if (el('setMinRatio')) el('setMinRatio').value = s.min_aspect_ratio || '1.5';
+    if (el('setMaxRatio')) el('setMaxRatio').value = s.max_aspect_ratio || '4.5';
+    if (el('setMinSizePct')) el('setMinSizePct').value = s.min_size_pct || '18';
+    if (el('setCheckCap')) el('setCheckCap').value = s.check_cap || 'true';
+    if (el('setCheckLabel')) el('setCheckLabel').value = s.check_label || 'false';
+    if (el('setAutoAiQc')) el('setAutoAiQc').value = s.enable_auto_ai_qc || 'false';
+    if (el('setDriveFolder')) el('setDriveFolder').value = s.drive_folder_id || '';
+    if (s.calibration_points) {
+      try {
+        const pts = JSON.parse(s.calibration_points);
+        if (Array.isArray(pts) && pts.length === 4) STATE.calPoints = pts;
+      } catch (e) {
+        // keep default
+      }
+    }
+  }
+
+  function loadBootstrap() {
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      setText('dbStatusPill', 'โหมดพรีวิว (ไม่เชื่อมต่อ GAS)');
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          setText('dbStatusPill', 'เชื่อมต่อ Sheet ล้มเหลว');
+          showToast('โหลดข้อมูลไม่สำเร็จ: ' + (res && res.error ? res.error : 'Unknown'));
+          return;
+        }
+        const d = res.data;
+        STATE.settings = d.settings || STATE.settings;
+        STATE.logs = d.logs || [];
+        STATE.aiQcResults = d.aiQcResults || [];
+        STATE.rules = d.rules || [];
+        STATE.events = d.events || [];
+
+        setText('dbStatusPill', 'เชื่อมต่อ Google Sheets แล้ว');
+        setText('sidebarSheetName', d.sheetName || 'Google Sheets');
+        const keyBadge = el('geminiKeyBadge');
+        if (keyBadge) {
+          keyBadge.textContent = d.hasGeminiKey ? 'เชื่อมต่อ Gemini AI QC แล้ว' : 'ยังไม่ได้ตั้งค่า Key';
+          keyBadge.className = 'badge ' + (d.hasGeminiKey ? 'badge-ok' : 'badge-warn');
+        }
+
+        applySettingsToForm();
+        updateKPIs();
+        renderRules();
+        renderAiQcResults();
+        renderEvents();
+        renderLogsTable();
+      })
+      .withFailureHandler(function (err) {
+        setText('dbStatusPill', 'ขาดการเชื่อมต่อ');
+        showToast('Error: ' + err.message);
+      })
+      .getAppBootstrap();
+  }
+
+  /* =========================================================
+   * CAMERA, VIDEO UPLOAD & REAL-TIME PLASTIC BOTTLE QC ENGINE
+   * ========================================================= */
+
+  function stopStream() {
+    if (STATE.stream) {
+      const tracks = STATE.stream.getTracks();
+      for (let i = 0; i < tracks.length; i++) tracks[i].stop();
+      STATE.stream = null;
+    }
+  }
+
+  async function refreshCameraList(selectedId) {
+    const sel = el('cameraSelect');
+    if (!sel || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const cams = devices.filter(function (d) { return d.kind === 'videoinput'; });
+      const prev = selectedId || sel.value || '';
+      const opts = ['<option value="">กล้องอัตโนมัติ (Auto)</option>'];
+      for (let i = 0; i < cams.length; i++) {
+        const label = cams[i].label || ('กล้องตัวที่ ' + (i + 1));
+        const isSel = prev && cams[i].deviceId === prev ? ' selected' : '';
+        opts.push('<option value="' + escapeHtml(cams[i].deviceId) + '"' + isSel + '>' + escapeHtml(label) + '</option>');
+      }
+      sel.innerHTML = opts.join('');
+      return cams;
+    } catch (e) {
+      return [];
+    }
+  }
+
+  async function startCamera() {
+    stopStream();
+    STATE.sourceMode = 'กล้องสด';
+    const video = el('videoEl');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง (ต้องเปิดผ่าน HTTPS หรือ Chrome/Safari รุ่นล่าสุด)');
+      return;
+    }
+
+    const sel = el('cameraSelect');
+    const chosenId = sel && sel.value ? sel.value : '';
+
+    const attempts = [];
+    if (chosenId) {
+      attempts.push({ video: { deviceId: { exact: chosenId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      attempts.push({ video: { deviceId: { exact: chosenId } }, audio: false });
+    } else {
+      attempts.push({ video: { facingMode: { ideal: STATE.facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      attempts.push({ video: { facingMode: { ideal: STATE.facingMode === 'environment' ? 'user' : 'environment' } }, audio: false });
+    }
+    attempts.push({ video: true, audio: false });
+
+    let stream = null;
+    let lastErr = null;
+    for (let i = 0; i < attempts.length; i++) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(attempts[i]);
+        if (stream) break;
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          break;
+        }
+      }
+    }
+
+    if (!stream && (!lastErr || (lastErr.name !== 'NotAllowedError' && lastErr.name !== 'PermissionDeniedError'))) {
+      const cams = await refreshCameraList('');
+      for (let c = 0; c < cams.length; c++) {
+        if (!cams[c].deviceId) continue;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cams[c].deviceId } }, audio: false });
+          if (stream) break;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+    }
+
+    if (stream) {
+      STATE.stream = stream;
+      if (el('photoEl')) el('photoEl').style.display = 'none';
+      video.style.display = 'block';
+      video.srcObject = stream;
+      try {
+        await video.play();
+      } catch (e) {
+        // ignore autoplay warning
+      }
+      if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+      video.onloadedmetadata = function () { syncStageAspect(video.videoWidth, video.videoHeight); };
+      if (video.videoWidth && video.videoHeight) syncStageAspect(video.videoWidth, video.videoHeight);
+      const activeTrack = stream.getVideoTracks && stream.getVideoTracks()[0];
+      const activeId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : '';
+      await refreshCameraList(activeId);
+      setText('engineStatusText', 'เปิดกล้องไลน์ผลิตพร้อมใช้งาน (' + (activeTrack ? activeTrack.label || 'Webcam' : 'Camera') + ')');
+      showToast('เปิดกล้องเรียบร้อยแล้ว กด Start QC เพื่อเริ่มคัดแยกขวดพลาสติก');
+      return;
+    }
+
+    const errName = lastErr ? lastErr.name : '';
+    if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+      showToast('ไม่พบอุปกรณ์กล้องบนเครื่องนี้ (กรุณาเสียบเว็บแคม หรือใช้ปุ่ม "วิเคราะห์คลิป" แทน)');
+      setText('engineStatusText', 'ไม่พบกล้อง — ตรวจสอบสายกล้อง หรืออัปโหลดคลิปสายพานแทน');
+    } else if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      const inIframe = window.top !== window.self;
+      if (inIframe) {
+        showToast('Google Apps Script บล็อกกล้องสดใน iframe — กรุณาใช้ปุ่ม "📸 ถ่ายภาพ (มือถือ)" หรือเปิดผ่านหน้า mobile_live.html (GitHub Pages)');
+        setText('engineStatusText', 'GAS iframe บล็อกกล้องสด — ใช้ "📸 ถ่ายภาพ (มือถือ)" / "🎞️ วิเคราะห์คลิป" หรือเปิดผ่าน GitHub Pages');
+      } else {
+        showToast('เบราว์เซอร์บล็อกสิทธิ์กล้อง กรุณากดไอคอนข้าง URL แล้วอนุญาตกล้อง (Allow Camera)');
+        setText('engineStatusText', 'ถูกปฏิเสธสิทธิ์กล้อง — กรุณาอนุญาตสิทธิ์กล้องในเบราว์เซอร์');
+      }
+    } else if (errName === 'NotReadableError' || errName === 'TrackStartError') {
+      showToast('กล้องถูกใช้งานโดยโปรแกรมอื่นอยู่ (เช่น Zoom/LINE/OBS) กรุณาปิดโปรแกรมนั้นก่อน');
+    } else {
+      showToast('เปิดกล้องไม่สำเร็จ: ' + (lastErr ? lastErr.message : 'ไม่ทราบสาเหตุ'));
+    }
+  }
+
+  function handleVideoUpload(evt) {
+    const file = evt.target.files && evt.target.files[0];
+    if (!file) return;
+    stopStream();
+    STATE.sourceMode = 'คลิปสายพาน';
+    const video = el('videoEl');
+    const objUrl = URL.createObjectURL(file);
+    if (el('photoEl')) el('photoEl').style.display = 'none';
+    video.style.display = 'block';
+    video.srcObject = null;
+    video.src = objUrl;
+    video.loop = true;
+    video.onloadedmetadata = function () { syncStageAspect(video.videoWidth, video.videoHeight); };
+    video.play();
+    if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+    showToast('โหลดคลิปสายพานแล้ว กด Start QC เพื่อเริ่มตรวจจับขวดพลาสติก');
+  }
+
+  function captureFrameBase64() {
+    const video = el('videoEl');
+    const photo = el('photoEl');
+    const overlay = el('overlayCanvas');
+    const hasPhoto = photo && photo.style.display !== 'none' && photo.naturalWidth > 0;
+    const hasVideo = video && video.style.display !== 'none' && video.readyState >= 2;
+    if (!hasPhoto && !hasVideo) return null;
+    const tmp = document.createElement('canvas');
+    if (hasPhoto) {
+      const scale = Math.min(1, 1280 / (photo.naturalWidth || 1280));
+      tmp.width = Math.round(photo.naturalWidth * scale);
+      tmp.height = Math.round(photo.naturalHeight * scale);
+      const ctx = tmp.getContext('2d');
+      ctx.drawImage(photo, 0, 0, tmp.width, tmp.height);
+    } else {
+      tmp.width = video.videoWidth || 640;
+      tmp.height = video.videoHeight || 360;
+      const ctx = tmp.getContext('2d');
+      ctx.drawImage(video, 0, 0, tmp.width, tmp.height);
+    }
+    if (overlay && overlay.width > 0) {
+      tmp.getContext('2d').drawImage(overlay, 0, 0, tmp.width, tmp.height);
+    }
+    return tmp.toDataURL('image/jpeg', 0.82);
+  }
+
+  /**
+   * ประเมินคุณภาพขวดพลาสติกเบื้องต้นจากสัดส่วนรูปทรง ขนาด และความมั่นใจของโมเดล
+   */
+  function evaluateBottleQC(det, zonePixelHeight) {
+    const bw = Math.max(det.bbox[2], 1);
+    const bh = Math.max(det.bbox[3], 1);
+    const ratio = Number((bh / bw).toFixed(2));
+    const sizePct = zonePixelHeight > 0 ? Math.round((bh / zonePixelHeight) * 100) : 50;
+
+    const minConf = Number(STATE.settings.min_confidence || 0.45);
+    const minRatio = Number(STATE.settings.min_aspect_ratio || 1.5);
+    const maxRatio = Number(STATE.settings.max_aspect_ratio || 4.5);
+    const minSizePct = Number(STATE.settings.min_size_pct || 18);
+
+    let result = 'ผ่าน';
+    let defectType = 'ปกติ';
+    let qualityScore = Math.round(Math.min(100, det.score * 105));
+
+    if (ratio < 1.1) {
+      result = 'ไม่ผ่าน';
+      defectType = 'ขวดล้ม/เอียง';
+      qualityScore = Math.min(qualityScore, 45);
+    } else if (ratio < minRatio || ratio > maxRatio) {
+      result = 'ไม่ผ่าน';
+      defectType = 'ขวดบุบ/ผิดรูป';
+      qualityScore = Math.min(qualityScore, 55);
+    } else if (sizePct < minSizePct) {
+      result = 'ไม่ผ่าน';
+      defectType = 'ขวดบุบ/ผิดรูป';
+      qualityScore = Math.min(qualityScore, 58);
+    } else if (det.score < minConf) {
+      result = 'ไม่ผ่าน';
+      defectType = 'ขวดบุบ/ผิดรูป';
+      qualityScore = Math.round(det.score * 100);
+    }
+
+    return {
+      result: result,
+      defectType: defectType,
+      qualityScore: Math.max(10, Math.min(100, qualityScore)),
+      aspectRatio: ratio,
+      sizePct: sizePct
+    };
+  }
+
+  async function handleMobilePhotoCapture(evt) {
+    const file = evt.target.files && evt.target.files[0];
+    if (!file) return;
+    stopAI();
+    stopStream();
+    STATE.sourceMode = 'กล้องมือถือ';
+    const video = el('videoEl');
+    const photo = el('photoEl');
+    if (video) video.style.display = 'none';
+    if (!photo) return;
+    const objUrl = URL.createObjectURL(file);
+    photo.onload = async function () {
+      photo.style.display = 'block';
+      syncStageAspect(photo.naturalWidth, photo.naturalHeight);
+      if (el('stagePlaceholder')) el('stagePlaceholder').style.display = 'none';
+      setText('engineStatusText', 'กำลังตรวจสอบขวดพลาสติกในภาพด้วย AI...');
+      showToast('กำลังตรวจจับขวดพลาสติกในภาพ...');
+      try {
+        if (!STATE.model) {
+          try { STATE.model = await cocoSsd.load({ base: 'mobilenet_v2' }); } catch (mErr) { STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
+        }
+        const preds = await STATE.model.detect(photo, 30, 0.20);
+        const w = photo.naturalWidth || 640;
+        const h = photo.naturalHeight || 480;
+        const bottles = preds.filter(function (p) { return p.class === 'bottle' && p.score >= 0.25; });
+        STATE.objectsInFrame = bottles.length;
+
+        let passN = 0;
+        let ngN = 0;
+        const matched = bottles.map(function (det, idx) {
+          const qc = evaluateBottleQC(det, h * 0.7);
+          if (qc.result === 'ผ่าน') passN++;
+          else ngN++;
+          return {
+            det: det,
+            inZone: true,
+            track: {
+              id: String(STATE.nextBottleId + idx),
+              result: qc.result,
+              defectType: qc.defectType,
+              qualityScore: qc.qualityScore,
+              aspectRatio: qc.aspectRatio,
+              trail: []
+            }
+          };
+        });
+        STATE.nextBottleId += bottles.length;
+        drawOverlay(matched, w, h);
+        updateKPIs();
+        setText('engineStatusText', 'พบขวดพลาสติก ' + bottles.length + ' ชิ้น (ผ่าน ' + passN + ' / ไม่ผ่าน ' + ngN + ') — กด "ตรวจ QC เชิงลึก (Gemini AI)" ได้เลย');
+        showToast('พบขวด ' + bottles.length + ' ชิ้น • ผ่าน ' + passN + ' / ไม่ผ่าน ' + ngN);
+      } catch (e) {
+        showToast('วิเคราะห์ภาพไม่สำเร็จ: ' + e.message);
+      }
+    };
+    photo.src = objUrl;
+  }
+
+  function isInsideCalZone(nx, ny) {
+    const poly = STATE.calPoints;
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      const intersect = ((yi > ny) !== (yj > ny)) && (nx < ((xj - xi) * (ny - yi)) / ((yj - yi) || 0.0001) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function triggerNgEvidence(defectType, title, bottleId, qualityScore) {
+    playBeep(500, 0.22);
+    pushLiveFeed('❌ NG #' + bottleId + ' • ' + defectType + ' (' + qualityScore + '%)', 'alert');
+    const imgBase64 = captureFrameBase64();
+    if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (res && res.ok && res.data) {
+          STATE.events.unshift(res.data);
+          renderEvents();
+          updateKPIs();
+        }
+      })
+      .saveNgEvidence({
+        batchLot: STATE.settings.batch_lot || '-',
+        lineName: STATE.settings.line_name || 'Line 1',
+        defectType: defectType,
+        title: title,
+        bottleId: bottleId,
+        qualityScore: qualityScore,
+        result: 'ไม่ผ่าน',
+        imageBase64: imgBase64
+      });
+  }
+
+  function flushPendingLogs() {
+    if (!STATE.pendingLogs.length) return;
+    const batch = STATE.pendingLogs.splice(0, STATE.pendingLogs.length);
+    if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+    google.script.run
+      .withSuccessHandler(function () {
+        showToast('ซิงก์ผลตรวจขวด ' + batch.length + ' ชิ้นลง Google Sheets แล้ว');
+      })
+      .saveQcBatch(batch);
+  }
+
+  function processDetections(preds, w, h) {
+    const now = performance.now();
+    const dt = STATE.lastFrameTs ? Math.max((now - STATE.lastFrameTs) / 1000, 0.03) : 0.1;
+    STATE.lastFrameTs = now;
+    STATE.fps = STATE.fps * 0.8 + (1 / dt) * 0.2;
+
+    // กรองเฉพาะขวดพลาสติก (class === 'bottle')
+    const valid = [];
+    for (let i = 0; i < preds.length; i++) {
+      const p = preds[i];
+      if (p.class === 'bottle' && p.score >= 0.25) {
+        valid.push(p);
+      }
+    }
+    STATE.objectsInFrame = valid.length;
+
+    const zoneTopY = Math.min(STATE.calPoints[0][1], STATE.calPoints[1][1]) * h;
+    const zoneBotY = Math.max(STATE.calPoints[2][1], STATE.calPoints[3][1]) * h;
+    const zonePixelHeight = Math.max(zoneBotY - zoneTopY, h * 0.25);
+
+    const activeIds = {};
+    const matched = [];
+
+    for (let v = 0; v < valid.length; v++) {
+      const det = valid[v];
+      const cx = det.bbox[0] + det.bbox[2] / 2;
+      const cy = det.bbox[1] + det.bbox[3] / 2;
+      const qc = evaluateBottleQC(det, zonePixelHeight);
+
+      let bestId = null;
+      let bestDist = 120;
+      const ids = Object.keys(STATE.tracks);
+      for (let t = 0; t < ids.length; t++) {
+        const tid = ids[t];
+        if (activeIds[tid]) continue;
+        const tr = STATE.tracks[tid];
+        const dist = Math.hypot(cx - tr.cx, cy - tr.cy);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestId = tid;
+        }
+      }
+
+      if (!bestId) {
+        bestId = String(STATE.nextBottleId++);
+        STATE.tracks[bestId] = {
+          id: bestId,
+          cx: cx,
+          cy: cy,
+          firstTs: now,
+          lastTs: now,
+          result: qc.result,
+          defectType: qc.defectType,
+          qualityScore: qc.qualityScore,
+          aspectRatio: qc.aspectRatio,
+          trail: [[cx, cy]],
+          logged: false,
+          alertedNg: false
+        };
+      } else {
+        const tr = STATE.tracks[bestId];
+        tr.cx = cx;
+        tr.cy = cy;
+        tr.lastTs = now;
+        tr.result = qc.result;
+        tr.defectType = qc.defectType;
+        tr.qualityScore = Math.round(tr.qualityScore * 0.5 + qc.qualityScore * 0.5);
+        tr.aspectRatio = qc.aspectRatio;
+        tr.trail.push([cx, cy]);
+        if (tr.trail.length > 22) tr.trail.shift();
+      }
+
+      activeIds[bestId] = true;
+      const trackObj = STATE.tracks[bestId];
+      const inZone = isInsideCalZone(cx / w, cy / h);
+
+      if (inZone && !trackObj.logged && (now - trackObj.firstTs) > 350) {
+        trackObj.logged = true;
+        const isPass = trackObj.result === 'ผ่าน';
+        const logRow = {
+          Timestamp: nowTimeStr(),
+          Batch_Lot: STATE.settings.batch_lot || '-',
+          Line_Name: STATE.settings.line_name || 'Line 1',
+          Bottle_ID: bestId,
+          Result: trackObj.result,
+          Defect_Type: trackObj.defectType,
+          Quality_Score: trackObj.qualityScore,
+          Aspect_Ratio: trackObj.aspectRatio,
+          Source_Mode: STATE.sourceMode
+        };
+        STATE.logs.unshift(logRow);
+        STATE.pendingLogs.push({
+          timestamp: logRow.Timestamp,
+          batchLot: logRow.Batch_Lot,
+          lineName: logRow.Line_Name,
+          bottleId: bestId,
+          result: logRow.Result,
+          defectType: logRow.Defect_Type,
+          qualityScore: logRow.Quality_Score,
+          aspectRatio: logRow.Aspect_Ratio,
+          sourceMode: STATE.sourceMode
+        });
+
+        if (isPass) {
+          pushLiveFeed('✅ ผ่าน (PASS) ขวด #' + bestId + ' • คุณภาพ ' + trackObj.qualityScore + '%', '');
+        } else {
+          if (STATE.showHeatmap) {
+            STATE.heatPoints.push([cx, cy]);
+            if (STATE.heatPoints.length > 200) STATE.heatPoints.shift();
+          }
+          if (!trackObj.alertedNg) {
+            trackObj.alertedNg = true;
+            triggerNgEvidence(
+              trackObj.defectType,
+              'ขวดพลาสติกไม่ผ่านเกณฑ์ #' + bestId + ' (' + trackObj.defectType + ')',
+              bestId,
+              trackObj.qualityScore
+            );
+            // ส่งยืนยันด้วย Gemini AI อัตโนมัติเมื่อเปิดใช้งาน (จำกัดทุก 5 วินาที)
+            if (String(STATE.settings.enable_auto_ai_qc) === 'true' && (now - STATE.lastAutoAiTs) > 5000) {
+              STATE.lastAutoAiTs = now;
+              runManualGeminiQC(true, bestId);
+            }
+          }
+        }
+        renderLogsTable();
+        if (STATE.pendingLogs.length >= 6) flushPendingLogs();
+      }
+
+      matched.push({ det: det, track: trackObj, inZone: inZone });
+    }
+
+    // ลบ track ที่หลุดเฟรมเกิน 2 วินาที
+    const allIds = Object.keys(STATE.tracks);
+    for (let k = 0; k < allIds.length; k++) {
+      if (now - STATE.tracks[allIds[k]].lastTs > 2000) {
+        delete STATE.tracks[allIds[k]];
+      }
+    }
+
+    drawOverlay(matched, w, h);
+    updateKPIs();
+  }
+
+  function drawOverlay(matched, w, h) {
+    const canvas = el('overlayCanvas');
+    if (!canvas) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+
+    // วาดกรอบโซนตรวจจับ QC (Inspection Zone)
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < STATE.calPoints.length; i++) {
+      const px = STATE.calPoints[i][0] * w;
+      const py = STATE.calPoints[i][1] * h;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = STATE.calibrateMode ? '#f59e0b' : 'rgba(6, 182, 212, 0.8)';
+    ctx.lineWidth = STATE.calibrateMode ? 3 : 2;
+    ctx.stroke();
+    ctx.fillStyle = STATE.calibrateMode ? 'rgba(245, 158, 11, 0.14)' : 'rgba(6, 182, 212, 0.07)';
+    ctx.fill();
+
+    // ป้ายชื่อโซน
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText('QC INSPECTION ZONE', STATE.calPoints[0][0] * w + 8, Math.max(18, STATE.calPoints[0][1] * h - 6));
+
+    if (STATE.calibrateMode) {
+      for (let p = 0; p < STATE.calPoints.length; p++) {
+        const hx = STATE.calPoints[p][0] * w;
+        const hy = STATE.calPoints[p][1] * h;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // วาด Heatmap จุดพบขวด NG
+    if (STATE.showHeatmap && STATE.heatPoints.length) {
+      ctx.save();
+      for (let hp = 0; hp < STATE.heatPoints.length; hp++) {
+        const pt = STATE.heatPoints[hp];
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 18, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.18)';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // วาดกรอบขวดพลาสติก + สถานะ PASS / NG
+    for (let m = 0; m < matched.length; m++) {
+      const item = matched[m];
+      const box = item.det.bbox;
+      const tr = item.track;
+      const isPass = tr.result === 'ผ่าน';
+      const color = !item.inZone ? '#f59e0b' : (isPass ? '#10b981' : '#f43f5e');
+
+      if (STATE.showTrails && tr.trail.length > 1) {
+        ctx.beginPath();
+        for (let t = 0; t < tr.trail.length; t++) {
+          if (t === 0) ctx.moveTo(tr.trail[t][0], tr.trail[t][1]);
+          else ctx.lineTo(tr.trail[t][0], tr.trail[t][1]);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(box[0], box[1], box[2], box[3]);
+
+      const statusText = !item.inZone
+        ? 'รอเข้าโซน'
+        : (isPass ? 'PASS ' + tr.qualityScore + '%' : 'NG: ' + tr.defectType);
+      const label = '#' + tr.id + ' ' + statusText;
+      ctx.font = 'bold 13px sans-serif';
+      const tw = ctx.measureText(label).width + 12;
+      ctx.fillStyle = color;
+      ctx.fillRect(box[0], Math.max(0, box[1] - 22), tw, 20);
+      ctx.fillStyle = '#020617';
+      ctx.fillText(label, box[0] + 6, Math.max(14, box[1] - 7));
+    }
+  }
+
+  async function detectionLoop() {
+    if (!STATE.isRunning) return;
+    const video = el('videoEl');
+    if (video && video.readyState >= 2 && STATE.model) {
+      try {
+        const preds = await STATE.model.detect(video, 30, 0.22);
+        processDetections(preds, video.videoWidth || 640, video.videoHeight || 360);
+      } catch (e) {
+        console.error('detect error:', e);
+      }
+    }
+    STATE.rafId = requestAnimationFrame(detectionLoop);
+  }
+
+  async function startAI() {
+    const video = el('videoEl');
+    if (!video || (!video.srcObject && !video.src)) {
+      showToast('กรุณาเปิด "กล้องสด" หรือเลือก "วิเคราะห์คลิป" ก่อนกด Start QC');
+      return;
+    }
+    setText('engineStatusText', 'กำลังโหลดโมเดล AI (TF.js COCO-SSD Bottle)...');
+    el('btnStartAI').disabled = true;
+    try {
+      if (!STATE.model) {
+        try { STATE.model = await cocoSsd.load({ base: 'mobilenet_v2' }); } catch (mErr) { STATE.model = await cocoSsd.load({ base: 'lite_mobilenet_v2' }); }
+      }
+      STATE.isRunning = true;
+      el('btnStopAI').disabled = false;
+      setText('engineStatusText', 'AI กำลังทำงาน • ตรวจจับขวดพลาสติก PASS / NG แบบเรียลไทม์');
+      showToast('เริ่มระบบตรวจจับคุณภาพขวดพลาสติกแล้ว');
+      detectionLoop();
+    } catch (e) {
+      el('btnStartAI').disabled = false;
+      setText('engineStatusText', 'โหลดโมเดล AI ไม่สำเร็จ');
+      showToast('โหลดโมเดลไม่สำเร็จ: ' + e.message);
+    }
+  }
+
+  function stopAI() {
+    STATE.isRunning = false;
+    if (STATE.rafId) cancelAnimationFrame(STATE.rafId);
+    flushPendingLogs();
+    el('btnStartAI').disabled = false;
+    el('btnStopAI').disabled = true;
+    setText('engineStatusText', 'หยุดระบบตรวจจับ QC ชั่วคราว');
+    updateKPIs();
+    showToast('หยุดการทำงานของ AI และซิงก์ข้อมูลลง Sheet แล้ว');
+  }
+
+  function showAiBanner(isPass, text) {
+    const b = el('aiQcBanner');
+    if (!b) return;
+    b.className = 'qc-banner ' + (isPass ? 'pass' : 'ng');
+    b.textContent = text;
+  }
+
+  function runManualGeminiQC(isAuto, bottleId) {
+    const imgBase64 = captureFrameBase64();
+    if (!imgBase64) {
+      if (!isAuto) showToast('ยังไม่มีภาพขวดพลาสติกจากกล้องหรือคลิปวิดีโอ');
+      return;
+    }
+    if (!isAuto) showToast('กำลังส่งภาพให้ Gemini Vision ตรวจคุณภาพขวดพลาสติกเชิงลึก...');
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      if (!isAuto) showToast('โหมดพรีวิวไม่สามารถเรียก Gemini API ได้');
+      return;
+    }
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          if (!isAuto) showToast(res && res.error ? res.error : 'ตรวจ QC ด้วย Gemini AI ไม่สำเร็จ');
+          if (!isAuto && res && res.code === 'NO_API_KEY') switchTab('rules');
+          return;
+        }
+        const d = res.data;
+        const isPass = d.status === 'PASS' || d.result === 'ผ่าน';
+        const summaryText = (isPass ? '✅ AI QC ผ่าน (PASS)' : '❌ AI QC ไม่ผ่าน (NG)') +
+          ' • ' + d.defectType + ' — ' + d.defectDetail +
+          ' (คะแนน ' + d.qualityScore + '% • ' + d.modelUsed + ')';
+        showAiBanner(isPass, summaryText);
+        pushLiveFeed(summaryText, isPass ? '' : 'alert');
+        if (isPass) {
+          playBeep(980, 0.12);
+          if (!isAuto) showToast('ผลตรวจ AI: ผ่านเกณฑ์ (PASS) ' + d.qualityScore + '%');
+        } else {
+          playBeep(440, 0.25);
+          if (!isAuto) showToast('🚨 ผลตรวจ AI: ไม่ผ่าน (NG) — ' + d.defectType);
+        }
+        loadBootstrap();
+      })
+      .withFailureHandler(function (err) {
+        if (!isAuto) showToast('Gemini AI QC Error: ' + err.message);
+      })
+      .runGeminiBottleQC({
+        imageBase64: imgBase64,
+        batchLot: STATE.settings.batch_lot || '-',
+        lineName: STATE.settings.line_name || 'Line 1',
+        bottleId: bottleId || ''
+      });
+  }
+
+  function runManualNgSnapshot() {
+    const imgBase64 = captureFrameBase64();
+    if (!imgBase64) {
+      showToast('ยังไม่มีภาพจากกล้องหรือคลิปวิดีโอ');
+      return;
+    }
+    showToast('กำลังบันทึกภาพขวด NG ลง Google Drive & Sheet...');
+    triggerNgEvidence('บันทึกด้วยตนเอง', 'บันทึกภาพขวด NG ด้วยตนเองโดยผู้ควบคุมไลน์', '', 0);
+  }
+
+  function downloadCsvFile(targetType) {
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showToast('ต้องใช้งานบน Google Apps Script เพื่อส่งออก CSV');
+      return;
+    }
+    showToast('กำลังสร้างไฟล์ CSV...');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (!res || !res.ok) {
+          showToast('ส่งออก CSV ไม่สำเร็จ');
+          return;
+        }
+        const blob = new Blob([res.data.csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = res.data.filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('ดาวน์โหลด ' + res.data.filename + ' แล้ว');
+      })
+      .exportReportCsv(targetType);
+  }
+
+  /* =========================================================
+   * CALIBRATION DRAG HANDLERS ON CANVAS
+   * ========================================================= */
+  function bindCanvasCalibration() {
+    const canvas = el('overlayCanvas');
+    if (!canvas) return;
+    canvas.addEventListener('pointerdown', function (e) {
+      if (!STATE.calibrateMode) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width;
+      const ny = (e.clientY - rect.top) / rect.height;
+      let idx = -1;
+      let minD = 0.08;
+      for (let i = 0; i < STATE.calPoints.length; i++) {
+        const d = Math.hypot(nx - STATE.calPoints[i][0], ny - STATE.calPoints[i][1]);
+        if (d < minD) { minD = d; idx = i; }
+      }
+      STATE.dragPointIdx = idx;
+    });
+
+    canvas.addEventListener('pointermove', function (e) {
+      if (!STATE.calibrateMode || STATE.dragPointIdx < 0) return;
+      const rect = canvas.getBoundingClientRect();
+      const nx = Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width));
+      const ny = Math.max(0.02, Math.min(0.98, (e.clientY - rect.top) / rect.height));
+      STATE.calPoints[STATE.dragPointIdx] = [Number(nx.toFixed(3)), Number(ny.toFixed(3))];
+      if (!STATE.isRunning) {
+        drawOverlay([], canvas.width || 640, canvas.height || 360);
+      }
+    });
+
+    window.addEventListener('pointerup', function () {
+      STATE.dragPointIdx = -1;
+    });
+  }
+
+  /* =========================================================
+   * PUBLIC NAMESPACE & BOOT
+   * ========================================================= */
+  window.__APP = {
+    switchTab: switchTab,
+    removeRule: function (ruleId) {
+      if (!confirm('ยืนยันลบเกณฑ์ของเสียนี้?')) return;
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          STATE.rules = STATE.rules.filter(function (r) { return r.Rule_ID !== ruleId; });
+          renderRules();
+          showToast('ลบเกณฑ์ QC แล้ว');
+        })
+        .deleteDefectRule(ruleId);
+    }
+  };
+
+  function bindEvents() {
+    const navBtns = document.querySelectorAll('.nav-item');
+    for (let i = 0; i < navBtns.length; i++) {
+      navBtns[i].addEventListener('click', function () {
+        switchTab(this.getAttribute('data-tab'));
+      });
+    }
+
+    onId('btnCameraLive', 'click', startCamera);
+    onId('cameraSelect', 'change', function () { if (STATE.stream || this.value) startCamera(); });
+    onId('photoFileInput', 'change', handleMobilePhotoCapture);
+    onId('videoFileInput', 'change', handleVideoUpload);
+    onId('btnStartAI', 'click', startAI);
+    onId('btnStopAI', 'click', stopAI);
+    onId('btnRunGeminiQC', 'click', function () { runManualGeminiQC(false, ''); });
+    onId('btnManualNgSnap', 'click', runManualNgSnapshot);
+    onId('btnSyncNow', 'click', flushPendingLogs);
+
+    onId('togFacing', 'click', function () {
+      STATE.facingMode = STATE.facingMode === 'environment' ? 'user' : 'environment';
+      this.textContent = STATE.facingMode === 'environment' ? 'กล้องหลัง' : 'กล้องหน้า';
+      if (STATE.stream) startCamera();
+    });
+    onId('togTrails', 'click', function () {
+      STATE.showTrails = !STATE.showTrails;
+      this.classList.toggle('on', STATE.showTrails);
+    });
+    onId('togHeatmap', 'click', function () {
+      STATE.showHeatmap = !STATE.showHeatmap;
+      this.classList.toggle('on', STATE.showHeatmap);
+    });
+    onId('togSound', 'click', function () {
+      STATE.soundOn = !STATE.soundOn;
+      this.classList.toggle('on', STATE.soundOn);
+    });
+    onId('togCalibrate', 'click', function () {
+      STATE.calibrateMode = !STATE.calibrateMode;
+      this.classList.toggle('on', STATE.calibrateMode);
+      showToast(STATE.calibrateMode ? 'ลากจุดสีส้มบนหน้าจอเพื่อปรับกรอบโซนตรวจจับขวด' : 'ปิดโหมดปรับกรอบโซนแล้ว');
+    });
+
+    onId('btnAddRule', 'click', function () {
+      const code = el('ruleCodeInput') ? el('ruleCodeInput').value.trim() : '';
+      const name = el('ruleNameInput') ? el('ruleNameInput').value.trim() : '';
+      const sev = el('ruleSeverityInput') ? el('ruleSeverityInput').value : 'สำคัญ (Major)';
+      const note = el('ruleNoteInput') ? el('ruleNoteInput').value.trim() : '';
+      if (!name) { showToast('กรุณาระบุลักษณะของเสีย (NG)'); return; }
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) {
+            STATE.rules.unshift(res.data);
+            renderRules();
+            if (el('ruleCodeInput')) el('ruleCodeInput').value = '';
+            if (el('ruleNameInput')) el('ruleNameInput').value = '';
+            if (el('ruleNoteInput')) el('ruleNoteInput').value = '';
+            showToast('เพิ่มเกณฑ์ QC ลง Google Sheets แล้ว');
+          }
+        })
+        .addDefectRule({ defectCode: code, defectName: name, severity: sev, actionNote: note });
+    });
+
+    const filterBtns = document.querySelectorAll('#eventFilterBar .chip-btn');
+    for (let f = 0; f < filterBtns.length; f++) {
+      filterBtns[f].addEventListener('click', function () {
+        for (let x = 0; x < filterBtns.length; x++) filterBtns[x].classList.remove('on');
+        this.classList.add('on');
+        STATE.activeEventFilter = this.getAttribute('data-cat') || 'ทั้งหมด';
+        renderEvents();
+      });
+    }
+
+    onId('btnClearEvents', 'click', function () {
+      if (!confirm('ยืนยันล้างรายการภาพหลักฐานขวด NG ทั้งหมดในชีต NG_Evidence?')) return;
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          STATE.events = [];
+          renderEvents();
+          updateKPIs();
+          showToast('ล้างรายการภาพ NG ทั้งหมดแล้ว');
+        })
+        .clearAllNgEvidence();
+    });
+
+    onId('btnPrintPdf', 'click', function () { window.print(); });
+    onId('btnExportLogsCsv', 'click', function () { downloadCsvFile('logs'); });
+    onId('btnExportAiQcCsv', 'click', function () { downloadCsvFile('aiqc'); });
+    onId('btnExportEventsCsv', 'click', function () { downloadCsvFile('events'); });
+    onId('btnRefreshData', 'click', loadBootstrap);
+
+    onId('btnSaveSettings', 'click', function () {
+      const payload = {
+        line_name: el('setLineName') ? el('setLineName').value.trim() : 'Line 1',
+        batch_lot: el('setBatchLot') ? el('setBatchLot').value.trim() : '',
+        min_confidence: el('setMinConf') ? el('setMinConf').value : '0.45',
+        min_aspect_ratio: el('setMinRatio') ? el('setMinRatio').value : '1.5',
+        max_aspect_ratio: el('setMaxRatio') ? el('setMaxRatio').value : '4.5',
+        min_size_pct: el('setMinSizePct') ? el('setMinSizePct').value : '18',
+        check_cap: el('setCheckCap') ? el('setCheckCap').value : 'true',
+        check_label: el('setCheckLabel') ? el('setCheckLabel').value : 'false',
+        enable_auto_ai_qc: el('setAutoAiQc') ? el('setAutoAiQc').value : 'false',
+        drive_folder_id: el('setDriveFolder') ? el('setDriveFolder').value.trim() : '',
+        calibration_points: JSON.stringify(STATE.calPoints)
+      };
+      STATE.settings = Object.assign(STATE.settings, payload);
+      updateKPIs();
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) showToast('บันทึกการตั้งค่าไลน์ผลิตลง Google Sheets เรียบร้อย');
+        })
+        .saveSettings(payload);
+    });
+
+    onId('btnSaveApiKey', 'click', function () {
+      const key = el('geminiApiKeyInput') ? el('geminiApiKeyInput').value.trim() : '';
+      if (!key) { showToast('กรุณาวาง Gemini API Key'); return; }
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function (res) {
+          if (res && res.ok) {
+            if (el('geminiApiKeyInput')) el('geminiApiKeyInput').value = '';
+            const b = el('geminiKeyBadge');
+            if (b) { b.textContent = 'เชื่อมต่อ Gemini AI QC แล้ว'; b.className = 'badge badge-ok'; }
+            showToast('บันทึก Gemini API Key สำเร็จ');
+          }
+        })
+        .saveGeminiApiKey(key);
+    });
+
+    onId('btnClearApiKey', 'click', function () {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          const b = el('geminiKeyBadge');
+          if (b) { b.textContent = 'ยังไม่ได้ตั้งค่า Key'; b.className = 'badge badge-warn'; }
+          showToast('ล้าง Gemini API Key แล้ว');
+        })
+        .saveGeminiApiKey('');
+    });
+
+    bindCanvasCalibration();
+  }
+
+  function boot() {
+    try {
+      bindEvents();
+      updateKPIs();
+      loadBootstrap();
+    } catch (e) {
+      console.error('boot error:', e);
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+
+</body>
+</html>
